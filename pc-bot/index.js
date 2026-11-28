@@ -13,6 +13,8 @@ const LABEL = {
   join: "Подключаюсь к серверу",
   joinrun: "Подключаюсь к серверу (запуск с адресом)",
   cs2: "CS2 запущена",
+  game: "Игра запущена",
+  games: "Список игр",
   robrun: "ROB RUN запущена",
   lock: "Компьютер заблокирован",
   restart: "Компьютер перезагружается",
@@ -21,6 +23,7 @@ const LABEL = {
 
 const B = {
   rust: "🎮 Запустить Rust",
+  games: "📚 Мои игры",
   cs2: "🔫 Запустить CS2",
   robrun: "🏃 Запустить ROB RUN",
   lock: "🔒 Заблокировать",
@@ -30,14 +33,14 @@ const B = {
 };
 
 const KEYBOARD = {
-  keyboard: [[{ text: B.rust }], [{ text: B.cs2 }, { text: B.robrun }], [{ text: B.lock }, { text: B.restart }], [{ text: B.off }, { text: B.status }]],
+  keyboard: [[{ text: B.rust }, { text: B.games }], [{ text: B.cs2 }, { text: B.robrun }], [{ text: B.lock }, { text: B.restart }], [{ text: B.off }, { text: B.status }]],
   resize_keyboard: true,
   is_persistent: true,
 };
 
 const HELP =
   "Я управляю твоим компьютером.\n\n" +
-  "Кнопки внизу: запустить Rust, CS2 или ROB RUN, заблокировать, перезагрузить, выключить, статус.\n" +
+  "Кнопки внизу: запустить Rust, CS2 или ROB RUN, список игр из Steam, заблокировать, перезагрузить, выключить, статус.\n" +
   "Зайти на сервер Rust: /join 123.45.67.89:28015\n" +
   "Если /join не сработал, попробуй другой способ: /joinrun 123.45.67.89:28015\n" +
   "Связать с компьютером: /pair (новая строка и ключ: /newkey)\n\n" +
@@ -65,6 +68,29 @@ function say(env, chatId, text, markup) {
 export async function webhookSecret(token) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(token)));
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 48);
+}
+
+function ago(ts, now) {
+  if (!ts) return "ещё не запускалась";
+  const days = Math.floor((now / 1000 - ts) / 86400);
+  if (days <= 0) return "сегодня";
+  if (days === 1) return "вчера";
+  if (days < 30) return days + " дн. назад";
+  if (days < 365) return Math.floor(days / 30) + " мес. назад";
+  return Math.floor(days / 365) + " г. назад";
+}
+
+// Список игр от программы на компьютере: проверяем каждое поле, в сообщение попадает только безопасный текст.
+function cleanGames(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const g of list.slice(0, 20)) {
+    if (!g || !/^\d{1,10}$/.test(String(g.id))) continue;
+    const name = String(g.name || "").replace(/[\u0000-\u001f]/g, " ").slice(0, 60).trim();
+    if (!name) continue;
+    out.push({ id: String(g.id), name: name, last: Number(g.last) > 0 ? Number(g.last) : 0 });
+  }
+  return out;
 }
 
 function safeEq(a, b) {
@@ -165,6 +191,7 @@ export class Pc {
       if (!ADDR_RE.test(arg)) return say(this.env, owner, "Напиши адрес сервера так: /joinrun 123.45.67.89:28015");
       return say(this.env, owner, await this.enqueue("joinrun", arg));
     }
+    if (text === B.games || cmd === "/games") return say(this.env, owner, await this.enqueue("games", ""));
     if (text === B.cs2 || cmd === "/cs2") return say(this.env, owner, await this.enqueue("cs2", ""));
     if (text === B.robrun || cmd === "/robrun") return say(this.env, owner, await this.enqueue("robrun", ""));
     if (text === B.rust || cmd === "/rust") return say(this.env, owner, await this.enqueue("rust", ""));
@@ -183,6 +210,8 @@ export class Pc {
   async callback(cb, owner) {
     await tg(this.env, "answerCallbackQuery", { callback_query_id: cb.id });
     if (!cb.message || !cb.message.chat || String(cb.message.chat.id) !== owner) return;
+    const gm = /^g:(\d{1,10})$/.exec(cb.data || "");
+    if (gm) return say(this.env, owner, await this.enqueue("game", gm[1]));
     let text;
     if (cb.data === "no") text = "Отменил.";
     else if (cb.data === "offyes") text = await this.enqueue("off", "");
@@ -204,7 +233,20 @@ export class Pc {
     const now = Date.now();
     await this.state.storage.put("seen", now);
     const owner = this.owner();
-    if (owner && body.done && typeof body.done === "object") {
+    if (owner && body.done && typeof body.done === "object" && body.done.name === "games") {
+      const games = body.done.ok ? cleanGames(body.done.games) : [];
+      if (!body.done.ok) {
+        await say(this.env, owner, "⚠️ Не получилось получить список игр" + (body.done.note ? " (" + String(body.done.note).slice(0, 120) + ")" : ""));
+      } else if (!games.length) {
+        await say(this.env, owner, "Игр Steam на компьютере не нашёл.");
+      } else {
+        games.sort((a, b) => b.last - a.last);
+        const lines = games.map((g, i) => (i + 1) + ". " + g.name + " — " + ago(g.last, now));
+        const rows = [];
+        for (let i = 0; i < games.length; i += 2) rows.push(games.slice(i, i + 2).map((g) => ({ text: g.name.slice(0, 28), callback_data: "g:" + g.id })));
+        await say(this.env, owner, "📚 Игры в Steam, сверху те, в которые играл недавно:\n\n" + lines.join("\n") + "\n\nНажми на название, чтобы запустить.", { inline_keyboard: rows });
+      }
+    } else if (owner && body.done && typeof body.done === "object") {
       const label = LABEL[body.done.name];
       if (label) {
         const note = String(body.done.note || "").slice(0, 120);
@@ -228,7 +270,7 @@ export default {
     const url = new URL(request.url);
     if (request.method === "POST" && url.pathname === "/pc/poll") {
       const raw = await request.text();
-      if (raw.length > 2000) return new Response("too big", { status: 413 });
+      if (raw.length > 20000) return new Response("too big", { status: 413 });
       return pc(env).fetch("https://pc/pc/poll", { method: "POST", body: raw });
     }
     if (request.method !== "POST") return new Response("Бот работает");
