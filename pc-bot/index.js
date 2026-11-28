@@ -11,6 +11,9 @@ const ADDR_RE = /^\d{1,3}(\.\d{1,3}){3}:\d{2,5}$/;
 const LABEL = {
   rust: "Rust запущен",
   join: "Подключаюсь к серверу",
+  joinrun: "Подключаюсь к серверу (запуск с адресом)",
+  cs2: "CS2 запущена",
+  robrun: "ROB RUN запущена",
   lock: "Компьютер заблокирован",
   restart: "Компьютер перезагружается",
   off: "Компьютер выключается",
@@ -18,6 +21,8 @@ const LABEL = {
 
 const B = {
   rust: "🎮 Запустить Rust",
+  cs2: "🔫 Запустить CS2",
+  robrun: "🏃 Запустить ROB RUN",
   lock: "🔒 Заблокировать",
   restart: "🔄 Перезагрузить",
   off: "⏻ Выключить",
@@ -25,15 +30,16 @@ const B = {
 };
 
 const KEYBOARD = {
-  keyboard: [[{ text: B.rust }], [{ text: B.lock }, { text: B.restart }], [{ text: B.off }, { text: B.status }]],
+  keyboard: [[{ text: B.rust }], [{ text: B.cs2 }, { text: B.robrun }], [{ text: B.lock }, { text: B.restart }], [{ text: B.off }, { text: B.status }]],
   resize_keyboard: true,
   is_persistent: true,
 };
 
 const HELP =
   "Я управляю твоим компьютером.\n\n" +
-  "Кнопки внизу: запустить Rust, заблокировать, перезагрузить, выключить, статус.\n" +
+  "Кнопки внизу: запустить Rust, CS2 или ROB RUN, заблокировать, перезагрузить, выключить, статус.\n" +
   "Зайти на сервер Rust: /join 123.45.67.89:28015\n" +
+  "Если /join не сработал, попробуй другой способ: /joinrun 123.45.67.89:28015\n" +
   "Связать с компьютером: /pair (новая строка и ключ: /newkey)\n\n" +
   "Компьютер должен быть включён, а программа запущена. Выключенный компьютер я включить не умею.";
 
@@ -155,6 +161,12 @@ export class Pc {
       if (!ADDR_RE.test(arg)) return say(this.env, owner, "Напиши адрес сервера так: /join 123.45.67.89:28015");
       return say(this.env, owner, await this.enqueue("join", arg));
     }
+    if (cmd === "/joinrun") {
+      if (!ADDR_RE.test(arg)) return say(this.env, owner, "Напиши адрес сервера так: /joinrun 123.45.67.89:28015");
+      return say(this.env, owner, await this.enqueue("joinrun", arg));
+    }
+    if (text === B.cs2 || cmd === "/cs2") return say(this.env, owner, await this.enqueue("cs2", ""));
+    if (text === B.robrun || cmd === "/robrun") return say(this.env, owner, await this.enqueue("robrun", ""));
     if (text === B.rust || cmd === "/rust") return say(this.env, owner, await this.enqueue("rust", ""));
     if (text === B.lock || cmd === "/lock") return say(this.env, owner, await this.enqueue("lock", ""));
     if (text === B.status || cmd === "/status") return say(this.env, owner, await this.status());
